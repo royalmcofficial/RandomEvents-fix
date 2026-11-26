@@ -992,8 +992,11 @@ public class MatchActive {
 					}
 				});
 			} else {
-				Bukkit.getServer().getScheduler().runTaskLaterAsynchronously((Plugin) getPlugin(), new Runnable() {
+				Bukkit.getServer().getScheduler().runTaskLater((Plugin) getPlugin(), new Runnable() {
 					public void run() {
+						if (!plugin.getEventStartService().ownsMatch(MatchActive.this)) {
+							return;
+						}
 						numeroSegRestantes--;
 						if (numeroSegRestantes > 0 && getTimerPassword() != null && getTimerPassword().equals(timerPass)
 								&& getPlayerHandler().getPlayerContador() != null)
@@ -4109,7 +4112,7 @@ public class MatchActive {
 	}
 
 	public void matchWaitingPlayers() {
-		Bukkit.getServer().getScheduler().runTaskLaterAsynchronously((Plugin) getPlugin(), new Runnable() {
+		Bukkit.getServer().getScheduler().runTaskLater((Plugin) getPlugin(), new Runnable() {
 			public void run() {
 				if (plugin.getEventStartService().ownsMatch(MatchActive.this) && !getStarted()) {
 					if (plugin.getReventConfig().isForcePlayersToEnter()) {
@@ -4122,6 +4125,9 @@ public class MatchActive {
 									&& !getPlayerHandler().getPlayersObj().contains(p)) {
 								Bukkit.getServer().getScheduler().runTask((Plugin) getPlugin(), new Runnable() {
 									public void run() {
+										if (!plugin.getEventStartService().ownsMatch(MatchActive.this)) {
+											return;
+										}
 										plugin.getComandosExecutor().joinRandomEvent(plugin, p, getPassword());
 									}
 								});
@@ -4232,6 +4238,9 @@ public class MatchActive {
 								if (playSound) {
 									Bukkit.getServer().getScheduler().runTask((Plugin) getPlugin(), new Runnable() {
 										public void run() {
+											if (!plugin.getEventStartService().ownsMatch(MatchActive.this)) {
+												return;
+											}
 											UtilsRandomEvents.playSound(plugin, p, XSound.ENTITY_VILLAGER_HURT);
 										}
 									});
@@ -4285,7 +4294,7 @@ public class MatchActive {
 
 	public void matchWaitingPlayers(Boolean segundo) {
 
-		Bukkit.getServer().getScheduler().runTaskLaterAsynchronously((Plugin) getPlugin(), new Runnable() {
+		Bukkit.getServer().getScheduler().runTaskLater((Plugin) getPlugin(), new Runnable() {
 			public void run() {
 				if (plugin.getEventStartService().ownsMatch(MatchActive.this)) {
 					if (!getStarted()) {
@@ -4299,6 +4308,9 @@ public class MatchActive {
 										&& !getPlayerHandler().getPlayersObj().contains(p)) {
 									Bukkit.getServer().getScheduler().runTask((Plugin) getPlugin(), new Runnable() {
 										public void run() {
+											if (!plugin.getEventStartService().ownsMatch(MatchActive.this)) {
+												return;
+											}
 											plugin.getComandosExecutor().joinRandomEvent(plugin, p, getPassword());
 										}
 									});
@@ -4407,6 +4419,9 @@ public class MatchActive {
 									if (playSound) {
 										Bukkit.getServer().getScheduler().runTask((Plugin) getPlugin(), new Runnable() {
 											public void run() {
+												if (!plugin.getEventStartService().ownsMatch(MatchActive.this)) {
+													return;
+												}
 												UtilsRandomEvents.playSound(plugin, p, XSound.ENTITY_VILLAGER_HURT);
 											}
 										});

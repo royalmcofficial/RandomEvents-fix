@@ -150,7 +150,7 @@ public final class EventStartService {
 	public MatchActive tryStartTournamentRound(TournamentActive parent, Match match, boolean forced,
 			List<String> players, List<org.bukkit.entity.Player> winners,
 			List<org.bukkit.entity.Player> spectators) {
-		if (!Bukkit.isPrimaryThread() || !ownsTournament(parent) || matchOwner != null || matchParent != null
+		if (!Bukkit.isPrimaryThread() || !guard.isAccepting() || !ownsTournament(parent) || matchOwner != null || matchParent != null
 				|| players == null || winners == null || spectators == null
 				|| (match != null && match.getEnabled() != null && !match.getEnabled())) {
 			return null;
@@ -209,11 +209,13 @@ public final class EventStartService {
 	}
 
 	public boolean ownsMatch(MatchActive candidate) {
-		return candidate != null && matchOwner == candidate && sessionLease != null && guard.isCurrent(sessionLease);
+		return Bukkit.isPrimaryThread() && candidate != null && matchOwner == candidate
+				&& sessionLease != null && guard.isCurrent(sessionLease);
 	}
 
 	public boolean ownsTournament(TournamentActive candidate) {
-		return candidate != null && tournamentOwner == candidate && sessionLease != null && guard.isCurrent(sessionLease);
+		return Bukkit.isPrimaryThread() && candidate != null && tournamentOwner == candidate
+				&& sessionLease != null && guard.isCurrent(sessionLease);
 	}
 
 	public boolean completeMatch(MatchActive completed) {

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Map.Entry;
 
@@ -343,6 +344,7 @@ public class TournamentActive {
 		}
 		if (selectedRange == null || selectedMatch == null) {
 			siguiente = Boolean.FALSE;
+			cancelAfterRoundFailure(nextWinners, nextSpectators, "no compatible next round");
 			return;
 		}
 
@@ -353,6 +355,7 @@ public class TournamentActive {
 		if (acceptedChild == null) {
 			range = previousRange;
 			siguiente = Boolean.FALSE;
+			cancelAfterRoundFailure(nextWinners, nextSpectators, "next round could not be created");
 			return;
 		}
 		setPartida(acceptedChild);
@@ -386,6 +389,26 @@ public class TournamentActive {
 				siguiente = Boolean.FALSE;
 			}
 		}, 20 * 7L);
+	}
+
+	private void cancelAfterRoundFailure(List<Player> winners, List<Player> spectators, String reason) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsTournament(this)
+			|| plugin.getMatchActive() != null) {
+			return;
+		}
+		LinkedHashSet<Player> participants = new LinkedHashSet<Player>();
+		participants.addAll(getPlayersSpectators());
+		participants.addAll(getPlayersObj());
+		if (winners != null) {
+			participants.addAll(winners);
+		}
+		if (spectators != null) {
+			participants.addAll(spectators);
+		}
+		participants.remove(null);
+		List<Player> participantsCopy = new ArrayList<Player>(participants);
+		plugin.getLoggerP().warning("[RandomEvents] Cancelling tournament after next-round failure: " + reason);
+		finalizaPartida(new ArrayList<Player>(), participantsCopy, Boolean.FALSE, Boolean.TRUE);
 	}
 
 	public void daRecompensas(List<Player> ganadores, List<Player> playersSpectators) {

@@ -104,4 +104,38 @@ require("tryStartMatch(m" in random_utils, "random helper must delegate construc
 require("ReventSpawnEvent" not in commands and "ReventSpawnEvent" not in gui,
         "entry points must not duplicate spawn events")
 
+# Review R1-R3: orderly parent cancellation and primary-thread ownership/effects.
+next_body = java_method_body(tournament, "nextGame")
+cancel_body = java_method_body(tournament, "cancelAfterRoundFailure")
+require(next_body is not None and next_body.count("cancelAfterRoundFailure(") == 2,
+        "both next-round failure branches must cancel the exact parent")
+require(cancel_body is not None and "participants.addAll(getPlayersSpectators())" in cancel_body
+        and "participants.addAll(getPlayersObj())" in cancel_body and "participants.remove(null)" in cancel_body,
+        "cancellation must preserve and copy the registered participant context")
+require("finalizaPartida(new ArrayList<Player>(), participantsCopy, Boolean.FALSE, Boolean.TRUE)" in cancel_body
+        and "completeTournament" not in cancel_body and "guard.release" not in cancel_body,
+        "failed next round must use orderly cancellation without rewards/direct token release")
+round_body = java_method_body(service, "tryStartTournamentRound")
+require(round_body.index("!guard.isAccepting()") < round_body.index("guard.addIdentity")
+        < round_body.index("new MatchActive"), "closed admission must precede round construction")
+for method, owner_field in (("ownsMatch", "matchOwner"), ("ownsTournament", "tournamentOwner")):
+    body = java_method_body(service, method)
+    require(body.index("Bukkit.isPrimaryThread()") < body.index(owner_field)
+            < body.index("guard.isCurrent(sessionLease)"), "ownership decisions must be on the primary thread")
+waiting_region = match[match.index("public void matchWaitingPlayers()"):
+                       match.index("public void prepareScoreboards(")]
+require("runTaskLaterAsynchronously" not in waiting_region,
+        "waiting lifecycle timers must run on the primary thread")
+waiting_lines = waiting_region.splitlines()
+for index, line in enumerate(waiting_lines):
+    if "joinRandomEvent(plugin, p, getPassword())" in line or "UtilsRandomEvents.playSound(plugin, p," in line:
+        require("ownsMatch(MatchActive.this)" in "\n".join(waiting_lines[max(0, index-4):index]),
+                "queued join/sound effect must recheck the exact match")
+gem_body = java_method_body(match, "empiezaTemporizadorGemas")
+require("runTaskLaterAsynchronously" not in gem_body and "runTaskLater(" in gem_body,
+        "gem continuation must run on the primary thread")
+decrement = gem_body.index("numeroSegRestantes--")
+require("ownsMatch(MatchActive.this)" in gem_body[max(0, decrement-220):decrement],
+        "queued gem effect must recheck the exact match")
+
 print("source contract assertions passed")
