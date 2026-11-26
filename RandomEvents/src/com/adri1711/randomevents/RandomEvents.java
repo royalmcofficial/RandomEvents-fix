@@ -28,7 +28,6 @@ import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.ScoreboardManager;
 
 import com.adri1711.randomevents.compat.PlatformApi;
-import com.adri1711.randomevents.api.events.ReventSpawnEvent;
 import com.adri1711.randomevents.bbdd.HikariCP;
 import com.adri1711.randomevents.commands.CmdExecutor;
 import com.adri1711.randomevents.commands.Comandos;
@@ -54,6 +53,8 @@ import com.adri1711.randomevents.match.Tournament;
 import com.adri1711.randomevents.match.TournamentActive;
 import com.adri1711.randomevents.match.WaterDropStep;
 import com.adri1711.randomevents.match.schedule.Schedule;
+import com.adri1711.randomevents.guard.EventStartService;
+import com.adri1711.randomevents.stats.RoyalLocalStats;
 import com.adri1711.randomevents.util.NameTagHook;
 import com.adri1711.randomevents.util.UtilsRandomEvents;
 import com.adri1711.randomevents.util.UtilsSQL;
@@ -72,6 +73,8 @@ public class RandomEvents extends JavaPlugin {
 	private MatchActive matchActive;
 
 	private TournamentActive tournamentActive;
+
+	private EventStartService eventStartService;
 
 	private List<Match> matches;
 	private List<WaterDropStep> waterDrops;
@@ -113,6 +116,8 @@ public class RandomEvents extends JavaPlugin {
 
 	private HikariCP hikari;
 
+	private volatile RoyalLocalStats royalLocalStats;
+
 	private NameTagHook nametagHook;
 
 	private Scoreboard colorBoard;
@@ -124,6 +129,7 @@ public class RandomEvents extends JavaPlugin {
 	private Logger logger;
 
 	public void onEnable() {
+		eventStartService = new EventStartService(this);
 		this.api = new PlatformApi();
 		this.lastCheck=new Date();
 		logger=getLogger();
@@ -135,6 +141,15 @@ public class RandomEvents extends JavaPlugin {
 		logger.info("Loading variables...");
 
 		inicializaVariables();
+		if (!getReventConfig().isMysqlEnabled()) {
+			try {
+				royalLocalStats = new RoyalLocalStats(new File(getDataFolder(), "royal-stats-v1.tsv").toPath(), getLogger());
+			} catch (java.io.IOException error) {
+				getLogger().severe("Cannot load local Royal games statistics safely: " + error.getMessage());
+				getServer().getPluginManager().disablePlugin(this);
+				return;
+			}
+		}
 		
 		if (getReventConfig().isMysqlEnabled()) {
 			logger.info("Enabling mysql...");
@@ -273,6 +288,18 @@ public class RandomEvents extends JavaPlugin {
 	}
 
 	public void onDisable() {
+		if (eventStartService != null) {
+			eventStartService.stopAccepting();
+		}
+		try {
+		if (royalLocalStats != null) {
+			try {
+				royalLocalStats.close();
+			} catch (java.io.IOException error) {
+				getLogger().severe("Could not flush local Royal games statistics during shutdown: " + error.getMessage());
+			}
+			royalLocalStats = null;
+		}
 		UtilsRandomEvents.terminaCreacionBannedPlayers(this, reventConfig.getBannedPlayers());
 		UtilsRandomEvents.terminaCreacionDisabledPlayers(this, reventConfig.getDisabledPlayers());
 		
@@ -282,8 +309,38 @@ public class RandomEvents extends JavaPlugin {
 		if (matchActive != null) {
 			matchActive.reiniciaValoresPartida(false);
 		}
-		getServer().getScheduler().cancelTasks((Plugin) this);
+		} finally {
+			getServer().getScheduler().cancelTasks((Plugin) this);
+			if (eventStartService != null) {
+				eventStartService.clearAfterTasksCancelled();
+			}
+		}
 		getLogger().info(" Author adri1711 - desactivado");
+	}
+
+	/** True only while the MySQL-disabled local statistics adapter is available. */
+	public boolean isRoyalLocalStatsReady() {
+		RoyalLocalStats current = royalLocalStats;
+		return current != null && current.isReady() && reventConfig != null && !reventConfig.isMysqlEnabled();
+	}
+
+	public RoyalLocalStats getRoyalLocalStats() {
+		RoyalLocalStats current = royalLocalStats;
+		return current != null && current.isReady() && reventConfig != null && !reventConfig.isMysqlEnabled() ? current : null;
+	}
+
+	/** Monotonic in-memory leaderboard publication revision. Safe for read-only polling. */
+	public long getRoyalStatsRevision() {
+		RoyalLocalStats current = getRoyalLocalStats();
+		return current == null ? 0L : current.revision();
+	}
+
+	/** Returns an immutable Top 15 for a native RandomEvents game code. */
+	public List<Map<String, String>> getRoyalLeaderboard(String code) {
+		RoyalLocalStats current = getRoyalLocalStats();
+		if (current == null || code == null || com.adri1711.randomevents.match.enums.MinigameType.getByCodigo(code) == null)
+			return java.util.Collections.emptyList();
+		return current.leaderboard(code);
 	}
 
 	public void inicializaVariables() {
@@ -301,14 +358,17 @@ public class RandomEvents extends JavaPlugin {
 	}
 
 	public void comienzaTemporizador() {
+		if (eventStartService == null || !eventStartService.isAccepting() || eventStartService.isBusy()) {
+			return;
+		}
 		lastCheck=new Date();
 
 		if (!forzado) {
-			matchActive = null;
-			tournamentActive = null;
-			
 			Bukkit.getServer().getScheduler().runTaskLater((Plugin) this, new Runnable() {
 				public void run() {
+					if (!eventStartService.isAccepting() || eventStartService.isBusy()) {
+						return;
+					}
 					//lastCheck=new Date();
 					if (matchActive == null) {
 						Integer blackList=0;
@@ -325,16 +385,14 @@ public class RandomEvents extends JavaPlugin {
 
 								if (reventConfig.getProbabilityRandomEvent() > random.nextInt(100)) {
 									if (reventConfig.getProbabilityRandomEventTournament() > random.nextInt(100)) {
-										tournamentActive = new TournamentActive(tournament, getPlugin(), false);
+										if (!eventStartService.tryStartTournament(tournament, false).isAccepted()
+												&& !eventStartService.isBusy()) {
+											comienzaTemporizador();
+										}
 									} else {
-										matchActive = UtilsRandomEvents.escogeMatchActiveAleatoria(getPlugin(),
-												matchesAvailable, false);
-										try {
-											Bukkit.getPluginManager()
-													.callEvent(new ReventSpawnEvent(matchActive, false));
-										} catch (Exception e) {
-											getLoggerP().info(
-													"[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
+										if (UtilsRandomEvents.escogeMatchActiveAleatoria(getPlugin(), matchesAvailable,
+												false) == null && !eventStartService.isBusy()) {
+											comienzaTemporizador();
 										}
 									}
 								} else {
@@ -349,35 +407,21 @@ public class RandomEvents extends JavaPlugin {
 												Match match = UtilsRandomEvents.findMatch(getPlugin(),
 														sched.getMatchName());
 												if (match != null) {
-													matchActive = new MatchActive(match, getPlugin(), false);
-													try {
-														Bukkit.getPluginManager()
-																.callEvent(new ReventSpawnEvent(matchActive, false));
-													} catch (Exception e) {
-														getLoggerP().info(
-																"[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
+													if (!eventStartService.tryStartMatch(match, false).isAccepted()
+														&& !eventStartService.isBusy()) {
+													comienzaTemporizador();
 													}
 												} else {
-													matchActive = UtilsRandomEvents.escogeMatchActiveAleatoria(
-															getPlugin(), matchesAvailableSchedule, false);
-													try {
-														Bukkit.getPluginManager()
-																.callEvent(new ReventSpawnEvent(matchActive, false));
-													} catch (Exception e) {
-														getLoggerP().info(
-																"[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
+													if (UtilsRandomEvents.escogeMatchActiveAleatoria(getPlugin(),
+															matchesAvailableSchedule, false) == null && !eventStartService.isBusy()) {
+													comienzaTemporizador();
 													}
 												}
 											} else {
-												matchActive = UtilsRandomEvents.escogeMatchActiveAleatoria(getPlugin(),
-														matchesAvailableSchedule, false);
-												try {
-													Bukkit.getPluginManager()
-															.callEvent(new ReventSpawnEvent(matchActive, false));
-												} catch (Exception e) {
-													getLoggerP().info(
-															"[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-												}
+												if (UtilsRandomEvents.escogeMatchActiveAleatoria(getPlugin(),
+													matchesAvailableSchedule, false) == null && !eventStartService.isBusy()) {
+											comienzaTemporizador();
+										}
 											}
 										} else {
 											comienzaTemporizador();
@@ -406,6 +450,7 @@ public class RandomEvents extends JavaPlugin {
 	}
 
 	public void doingReload() {
+		eventStartService.assertIdleForReload();
 		loadConfig();
 
 		inicializaVariables();
@@ -527,7 +572,14 @@ public class RandomEvents extends JavaPlugin {
 		return matchActive;
 	}
 
+	public EventStartService getEventStartService() {
+		return eventStartService;
+	}
+
 	public void setMatchActive(MatchActive matchActive) {
+		if (eventStartService == null || !eventStartService.mayPublishMatch(matchActive)) {
+			throw new IllegalStateException("Match state can only be published by the guarded start service");
+		}
 		this.matchActive = matchActive;
 	}
 
@@ -588,6 +640,9 @@ public class RandomEvents extends JavaPlugin {
 	}
 
 	public void reiniciaPartida(Boolean forzada) {
+		if (eventStartService != null && (!eventStartService.isAccepting() || eventStartService.isBusy())) {
+			return;
+		}
 		if (forzada) {
 			forzado = Boolean.FALSE;
 		}
@@ -615,6 +670,9 @@ public class RandomEvents extends JavaPlugin {
 	}
 
 	public void setTournamentActive(TournamentActive tournamentActive) {
+		if (eventStartService == null || !eventStartService.mayPublishTournament(tournamentActive)) {
+			throw new IllegalStateException("Tournament state can only be published by the guarded start service");
+		}
 		this.tournamentActive = tournamentActive;
 	}
 

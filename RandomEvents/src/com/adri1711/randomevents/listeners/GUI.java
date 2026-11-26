@@ -5,7 +5,6 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 
-import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -16,10 +15,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import com.adri1711.randomevents.RandomEvents;
-import com.adri1711.randomevents.api.events.ReventSpawnEvent;
 import com.adri1711.randomevents.match.Kit;
 import com.adri1711.randomevents.match.Match;
-import com.adri1711.randomevents.match.MatchActive;
 import com.adri1711.randomevents.util.Constantes;
 import com.adri1711.randomevents.util.UtilsRandomEvents;
 import com.adri1711.randomevents.util.UtilsSQL;
@@ -32,6 +29,24 @@ public class GUI implements Listener {
 
 	public GUI(RandomEvents plugin) {
 		this.plugin = plugin;
+	}
+
+	private boolean tryStartGuiMatch(Player player, Match match, boolean chargeCredits) {
+		if (plugin.getEventStartService().tryStartMatch(match, true).isAccepted()) {
+			if (chargeCredits) {
+				UtilsSQL.removeCredits(player, match.getName(), plugin);
+			}
+			return true;
+		}
+		player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getAlreadyMatch());
+		return false;
+	}
+
+	private void setGuiCooldown(Player player) {
+		Calendar cooldownEnd = Calendar.getInstance();
+		cooldownEnd.setTime(new Date());
+		cooldownEnd.add(Calendar.SECOND, plugin.getReventConfig().getCooldownUsersBeginEvents());
+		plugin.getCooldowns().put(player.getName(), cooldownEnd.getTime());
 	}
 
 	@EventHandler
@@ -121,14 +136,9 @@ public class GUI implements Listener {
 								} else {
 									Match m = UtilsRandomEvents.searchEvent(ChatColor.stripColor(itemName), plugin);
 									if (m != null) {
-										plugin.setForzado(Boolean.TRUE);
-										plugin.setMatchActive(new MatchActive(m, plugin, true));
-										try {
-											Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(),true));
-										} catch (Exception e) {
-											plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-										}
+									if (tryStartGuiMatch(p, m, false)) {
 										p.closeInventory();
+									}
 
 									}
 
@@ -142,22 +152,14 @@ public class GUI implements Listener {
 
 									if (plugin.getCooldowns().containsKey(p.getName())) {
 										if (plugin.getCooldowns().get(p.getName()).before(new Date())) {
-											plugin.getCooldowns().remove(p.getName());
 											Match m = UtilsRandomEvents.searchEvent(ChatColor.stripColor(itemName),
 													plugin);
 											if (m != null) {
-												plugin.setForzado(Boolean.TRUE);
-												plugin.setMatchActive(new MatchActive(m, plugin, true));
-												try {
-													Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(),true));
-												} catch (Exception e) {
-													plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
+												if (tryStartGuiMatch(p, m, false)) {
+													plugin.getCooldowns().remove(p.getName());
+													p.closeInventory();
+													setGuiCooldown(p);
 												}
-												p.closeInventory();
-												Calendar c = Calendar.getInstance();
-												c.setTime(new Date());
-												c.add(Calendar.SECOND, plugin.getReventConfig().getCooldownUsersBeginEvents());
-												plugin.getCooldowns().put(p.getName(), c.getTime());
 
 											}
 
@@ -204,15 +206,9 @@ public class GUI implements Listener {
 														Match m = UtilsRandomEvents
 																.searchEvent(ChatColor.stripColor(itemName), plugin);
 														if (m != null) {
-															UtilsSQL.removeCredits(p, m.getName(), plugin);
-															plugin.setForzado(Boolean.TRUE);
-															plugin.setMatchActive(new MatchActive(m, plugin, true));
-															try {
-																Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(),true));
-															} catch (Exception e) {
-																plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-															}
-															p.closeInventory();
+														if (tryStartGuiMatch(p, m, true)) {
+														p.closeInventory();
+														}
 														}
 													}
 												}
@@ -229,18 +225,10 @@ public class GUI implements Listener {
 									} else {
 										Match m = UtilsRandomEvents.searchEvent(ChatColor.stripColor(itemName), plugin);
 										if (m != null) {
-											plugin.setForzado(Boolean.TRUE);
-											plugin.setMatchActive(new MatchActive(m, plugin, true));
-											try {
-												Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(),true));
-											} catch (Exception e) {
-												plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-											}
+										if (tryStartGuiMatch(p, m, false)) {
 											p.closeInventory();
-											Calendar c = Calendar.getInstance();
-											c.setTime(new Date());
-											c.add(Calendar.SECOND, plugin.getReventConfig().getCooldownUsersBeginEvents());
-											plugin.getCooldowns().put(p.getName(), c.getTime());
+										setGuiCooldown(p);
+										}
 										}
 									}
 
@@ -278,15 +266,9 @@ public class GUI implements Listener {
 								if (amount > 0) {
 									Match m = UtilsRandomEvents.searchEvent(ChatColor.stripColor(itemName), plugin);
 									if (m != null) {
-										UtilsSQL.removeCredits(p, m.getName(), plugin);
-										plugin.setForzado(Boolean.TRUE);
-										plugin.setMatchActive(new MatchActive(m, plugin, true));
-										try {
-											Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(),true));
-										} catch (Exception e) {
-											plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-										}
-										p.closeInventory();
+								if (tryStartGuiMatch(p, m, true)) {
+									p.closeInventory();
+								}
 									}
 								}
 							}

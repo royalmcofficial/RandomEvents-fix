@@ -19,6 +19,7 @@ import com.adri1711.randomevents.bbdd.runnables.QueryBukkitRunnable;
 import com.adri1711.randomevents.bbdd.runnables.UpdateBukkitRunnable;
 import com.adri1711.randomevents.match.enums.MinigameType;
 import com.adri1711.randomevents.placeholders.PlaceholderType;
+import com.adri1711.randomevents.stats.RoyalLocalStats;
 import com.adri1711.randomevents.stats.Stats;
 
 public class UtilsSQL {
@@ -119,6 +120,12 @@ public class UtilsSQL {
 	}
 
 	public static void updateTries(Player p, MinigameType minigame, RandomEvents plugin) {
+		if (!plugin.getReventConfig().isMysqlEnabled()) {
+			RoyalLocalStats local = plugin.getRoyalLocalStats();
+			if (local != null && p != null && minigame != null)
+				local.recordTry(p.getUniqueId(), p.getName(), minigame.getCodigo());
+			return;
+		}
 		String query = "";
 		if (plugin.getReventConfig().isMysqlEnabled()) {
 			query = Queries.INSERT_UPDATE_TRIES.replaceAll(Queries.UUID, p.getUniqueId().toString())
@@ -138,6 +145,12 @@ public class UtilsSQL {
 	}
 
 	public static void updateWins(Player p, MinigameType minigame, RandomEvents plugin) {
+		if (!plugin.getReventConfig().isMysqlEnabled()) {
+			RoyalLocalStats local = plugin.getRoyalLocalStats();
+			if (local != null && p != null && minigame != null)
+				local.recordWin(p.getUniqueId(), p.getName(), minigame.getCodigo());
+			return;
+		}
 		String query = "";
 		if (plugin.getReventConfig().isMysqlEnabled()) {
 

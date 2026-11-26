@@ -54,6 +54,7 @@ public class TournamentActive {
 
 	public TournamentActive(Tournament tournament, RandomEvents plugin, Boolean forzada) {
 		super();
+		plugin.getEventStartService().requireTournamentConstruction(tournament);
 		this.tournament = tournament;
 		playing = false;
 		this.forzada = forzada;
@@ -163,6 +164,9 @@ public class TournamentActive {
 	}
 
 	public void dejarPartida(Player player, Boolean muerto) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsTournament(this)) {
+			return;
+		}
 		if (!getPlaying()) {
 			if (!getPlayersObj().remove(player)) {
 				setPlayersObj(UtilsRandomEvents.borraPlayerPorName(getPlayersObj(), player));
@@ -190,31 +194,43 @@ public class TournamentActive {
 
 		Bukkit.getServer().getScheduler().runTaskLater((Plugin) getPlugin(), new Runnable() {
 			public void run() {
-				if (plugin.getTournamentActive() != null
-						&& plugin.getTournamentActive().getPassword().equals(getPassword())) {
+				if (plugin.getEventStartService().ownsTournament(TournamentActive.this)) {
 					tries++;
 
 					Boolean playSound = Boolean.FALSE;
 
 					if (tournament.getMinPlayers() <= (getPlayers().size())) {
 						if (!getPlaying()) {
-							playing = true;
+							RangePlayers selectedRange = null;
+							Match selectedMatch = null;
 							for (Entry<RangePlayers, Match> entrada : matchPerRound.entrySet()) {
 								if (getPlayersObj().size() >= entrada.getKey().getTo()
-										&& getPlayersObj().size() <= entrada.getKey().getFrom()) {
-									range = entrada.getKey();
-									partida = new MatchActive(entrada.getValue(), plugin, forzada, true, getInstance(),
-											getPlayers(), getPlayersObj(), getPlayersSpectators());
-									plugin.setMatchActive(partida);
-									try {
-										Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(),false));
-									} catch (Exception e) {
-										plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-									}
+										&& getPlayersObj().size() <= entrada.getKey().getFrom()
+										&& entrada.getValue() != null) {
+									selectedRange = entrada.getKey();
+									selectedMatch = entrada.getValue();
+									break;
 								}
 							}
-
-							getPartida().matchBegin();
+							if (selectedRange == null || selectedMatch == null) {
+								finalizaPartida(new ArrayList<Player>(), playersSpectators, Boolean.FALSE, Boolean.TRUE);
+								return;
+							}
+							range = selectedRange;
+							MatchActive child = plugin.getEventStartService().tryStartTournamentRound(TournamentActive.this, selectedMatch,
+									Boolean.TRUE.equals(forzada), getPlayers(), getPlayersObj(), getPlayersSpectators());
+							if (child == null) {
+								range = null;
+								finalizaPartida(new ArrayList<Player>(), playersSpectators, Boolean.FALSE, Boolean.TRUE);
+								return;
+							}
+							playing = true;
+							try {
+								Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(child, false));
+							} catch (Exception e) {
+								plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
+							}
+							child.matchBegin();
 
 						}
 					} else {
@@ -301,66 +317,80 @@ public class TournamentActive {
 	}
 
 	public void nextGame(List<String> players, List<Player> playersGanadores, List<Player> playersSpectators) {
-		if (!siguiente) {
-			siguiente = Boolean.TRUE;
-			if (playersGanadores.size() == 1) {
-				daRecompensas(playersGanadores, playersSpectators);
-			} else {
-				String info = plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getTournamentAlive()
-						+ Constantes.SALTO_LINEA;
-				for (Player p : playersGanadores) {
-					info += "§6§l" + p.getName() + ", ";
-				}
-				info = info.substring(0, info.length() - 2);
-				for (Player p : playersSpectators) {
-					p.sendMessage(info);
-				}
-				Boolean buscando = Boolean.TRUE;
-				for (Entry<RangePlayers, Match> entrada : matchPerRound.entrySet()) {
-					if (buscando) {
-						if (playersGanadores.size() >= entrada.getKey().getTo()
-								&& playersGanadores.size() <= entrada.getKey().getFrom()) {
-							range = entrada.getKey();
-							buscando = Boolean.FALSE;
-							for (Player p : playersSpectators) {
-								UtilsRandomEvents.teleportaPlayer(p, tournament.getPlayerSpawn(), plugin);
-							}
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsTournament(this)
+				|| plugin.getMatchActive() != null || siguiente || players == null || playersGanadores == null
+				|| playersSpectators == null) {
+			return;
+		}
+		siguiente = Boolean.TRUE;
+		List<String> nextPlayers = new ArrayList<String>(players);
+		List<Player> nextWinners = new ArrayList<Player>(playersGanadores);
+		List<Player> nextSpectators = new ArrayList<Player>(playersSpectators);
+		if (nextWinners.size() == 1) {
+			daRecompensas(nextWinners, nextSpectators);
+			return;
+		}
 
-						}
-					}
-				}
-
-				setPartida(new MatchActive(matchPerRound.get(getRange()), plugin, forzada, true, getInstance(), players,
-						playersGanadores, playersSpectators));
-
-				plugin.setMatchActive(partida);
-
-				Bukkit.getServer().getScheduler().runTaskLater((Plugin) getPlugin(), new Runnable() {
-					public void run() {
-
-						getPartida().getPlayerHandler().setPlayers(players);
-						getPartida().getPlayerHandler().setPlayersObj(playersGanadores);
-						getPartida().getPlayerHandler().setPlayersSpectators(playersSpectators);
-
-						plugin.setMatchActive(getPartida());
-						try {
-							Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(),false));
-						} catch (Exception e) {
-							plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-						}
-
-						getPartida().matchBegin();
-						siguiente = Boolean.FALSE;
-
-					}
-				}, 20 * 7L);
-
+		RangePlayers selectedRange = null;
+		Match selectedMatch = null;
+		for (Entry<RangePlayers, Match> entry : matchPerRound.entrySet()) {
+			if (nextWinners.size() >= entry.getKey().getTo() && nextWinners.size() <= entry.getKey().getFrom()
+					&& entry.getValue() != null) {
+				selectedRange = entry.getKey();
+				selectedMatch = entry.getValue();
+				break;
 			}
 		}
+		if (selectedRange == null || selectedMatch == null) {
+			siguiente = Boolean.FALSE;
+			return;
+		}
+
+		RangePlayers previousRange = range;
+		range = selectedRange;
+		MatchActive acceptedChild = plugin.getEventStartService().tryStartTournamentRound(this, selectedMatch,
+				Boolean.TRUE.equals(forzada), nextPlayers, nextWinners, nextSpectators);
+		if (acceptedChild == null) {
+			range = previousRange;
+			siguiente = Boolean.FALSE;
+			return;
+		}
+		setPartida(acceptedChild);
+
+		String info = plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getTournamentAlive()
+				+ Constantes.SALTO_LINEA;
+		for (Player p : nextWinners) {
+			info += "§6§l" + p.getName() + ", ";
+		}
+		info = info.substring(0, info.length() - 2);
+		for (Player p : nextSpectators) {
+			p.sendMessage(info);
+			UtilsRandomEvents.teleportaPlayer(p, tournament.getPlayerSpawn(), plugin);
+		}
+
+		Bukkit.getServer().getScheduler().runTaskLater((Plugin) getPlugin(), new Runnable() {
+			public void run() {
+				if (!plugin.getEventStartService().ownsTournament(TournamentActive.this)
+						|| !plugin.getEventStartService().ownsMatch(acceptedChild)) {
+					return;
+				}
+				acceptedChild.getPlayerHandler().setPlayers(nextPlayers);
+				acceptedChild.getPlayerHandler().setPlayersObj(nextWinners);
+				acceptedChild.getPlayerHandler().setPlayersSpectators(nextSpectators);
+				try {
+					Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(acceptedChild, false));
+				} catch (Exception e) {
+					plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
+				}
+				acceptedChild.matchBegin();
+				siguiente = Boolean.FALSE;
+			}
+		}, 20 * 7L);
 	}
 
 	public void daRecompensas(List<Player> ganadores, List<Player> playersSpectators) {
-		if (getPlaying()) {
+		if (Bukkit.isPrimaryThread() && plugin.getEventStartService().ownsTournament(this)
+				&& plugin.getMatchActive() == null && getPlaying()) {
 			setPlaying(Boolean.FALSE);
 			UtilsRandomEvents.playSound(plugin, playersSpectators, XSound.ENTITY_ENDER_DRAGON_DEATH);
 
@@ -396,6 +426,10 @@ public class TournamentActive {
 
 	public void finalizaPartida(List<Player> ganadores, List<Player> playersSpectators, Boolean abrupto,
 			Boolean cancelled) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsTournament(this)
+				|| plugin.getMatchActive() != null) {
+			return;
+		}
 		List<Player> spectatorAux = new ArrayList<Player>();
 		spectatorAux.addAll(playersSpectators);
 		for (Player p : spectatorAux) {
@@ -451,10 +485,15 @@ public class TournamentActive {
 		this.playersObj.clear();
 		this.playersSpectators.clear();
 		setPlaying(Boolean.FALSE);
-		plugin.reiniciaPartida(forzada);
+		if (plugin.getEventStartService().completeTournament(this)) {
+			plugin.reiniciaPartida(forzada);
+		}
 	}
 
 	public void echaDePartida(Player player, List<Player> playersSpectators, Boolean sacaInv) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsTournament(this)) {
+			return;
+		}
 		if (playersSpectators.contains(player)) {
 
 			UtilsRandomEvents.borraInventario(player, plugin);
@@ -485,6 +524,9 @@ public class TournamentActive {
 	}
 
 	public void uneAPlayer(Player player) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsTournament(this)) {
+			return;
+		}
 
 		if (!getPlayers().contains(player.getName())) {
 

@@ -156,6 +156,7 @@ public class MatchActive {
 
 	public MatchActive(Match match, RandomEvents plugin, Boolean forzada) {
 		super();
+		plugin.getEventStartService().requireMatchConstruction(match, null);
 		blocksReplacedToColors = false;
 		itemAppear = false;
 		blocksDisappear = false;
@@ -245,6 +246,7 @@ public class MatchActive {
 			TournamentActive tournamentObj, List<String> players, List<Player> playersGanadores,
 			List<Player> playersSpectators) {
 		super();
+		plugin.getEventStartService().requireMatchConstruction(match, tournamentObj);
 		counter = 0;
 		blocksReplacedToColors = false;
 		itemAppear = false;
@@ -500,6 +502,9 @@ public class MatchActive {
 
 	public void echaDePartida(Player player, Boolean comprueba, Boolean sacaInv, Boolean sacaSpectator,
 			Boolean compruebaSpectator, Boolean forzado, Boolean disconnect) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)) {
+			return;
+		}
 		Location lastLocation = player.getLocation();
 		getPlayerHandler().getLocationsBeforeExitting().add(lastLocation);
 		dropItems(player, forzado);
@@ -671,6 +676,9 @@ public class MatchActive {
 
 	public void echaDePartida(List<Player> players, Boolean comprueba, Boolean sacaInv, Boolean sacaSpectator,
 			Boolean compruebaSpectator, Boolean disconnect) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)) {
+			return;
+		}
 
 		if (comprueba) {
 			if (!getPlayerHandler().getPlayersObj().remove(players)) {
@@ -800,44 +808,54 @@ public class MatchActive {
 	}
 
 	public void compruebaPartida() {
-		if (getPlaying()) {
+		if (Bukkit.isPrimaryThread() && plugin.getEventStartService().ownsMatch(this) && getPlaying()) {
 			if (getPlayerHandler().getPlayersObj().isEmpty()) {
 				if (getMatch().getMinigame() == MinigameType.RED_GREEN_LIGHT)
 					UtilsCitizen.forceLastTurnAroundNPC(getMatch().getNPCId(), plugin);
 				for (Entity entity : getMobs()) {
 					entity.remove();
 				}
-				if (tournamentObj != null)
-					tournamentObj.finalizaPartida(getCopiaP(getPlayerHandler().getPlayersObj()),
-							getCopiaP(getPlayerHandler().getPlayersSpectators()), Boolean.FALSE, Boolean.FALSE);
-				finalizaPartida(getPlayerHandler().getPlayersObj(), Boolean.FALSE, Boolean.FALSE);
+				if (tournamentObj != null) {
+					List<Player> winners = getCopiaP(getPlayerHandler().getPlayersObj());
+					List<Player> spectators = getCopiaP(getPlayerHandler().getPlayersSpectators());
+					TournamentActive parent = tournamentObj;
+					reiniciaValoresPartida(false);
+					if (plugin.getEventStartService().ownsTournament(parent)) {
+						parent.finalizaPartida(winners, spectators, Boolean.FALSE, Boolean.FALSE);
+					}
+				} else {
+					finalizaPartida(getPlayerHandler().getPlayersObj(), Boolean.FALSE, Boolean.FALSE);
+				}
+				return;
 
 			}
 			if (getPlayerHandler().getPlayersObj().size() == 1
 					&& getMatch().getMinigame() != MinigameType.RED_GREEN_LIGHT
 					&& getMatch().getMinigame() != MinigameType.GLASS_WALK) {
 				if (getTournament()) {
-					tournamentObj.nextGame(getCopia(getPlayerHandler().getPlayers()),
+					advanceTournamentAfterCleanup(getCopia(getPlayerHandler().getPlayers()),
 							getCopiaP(getPlayerHandler().getPlayersObj()),
 							getCopiaP(getPlayerHandler().getPlayersSpectators()));
 
 				} else {
 					daRecompensas(false);
 				}
+				return;
 			} else if (teamsWithPlayers() == 1) {
 				if (getTournament()) {
-					tournamentObj.nextGame(getCopia(getPlayerHandler().getPlayers()),
+					advanceTournamentAfterCleanup(getCopia(getPlayerHandler().getPlayers()),
 							getCopiaP(getPlayerHandler().getPlayersObj()),
 							getCopiaP(getPlayerHandler().getPlayersSpectators()));
 
 				} else {
 					daRecompensas(false);
 				}
+				return;
 			} else if (getTournament() && (getPlayerHandler().getPlayersObj().size() <= limitPlayers
 
 					|| getPlayerHandler().getPlayersGanadores().size() >= limitPlayers)) {
 				if (limitPlayers == 1) {
-					tournamentObj.nextGame(getCopia(getPlayerHandler().getPlayers()),
+					advanceTournamentAfterCleanup(getCopia(getPlayerHandler().getPlayers()),
 							getCopiaP(getPlayerHandler().getPlayersObj()),
 							getCopiaP(getPlayerHandler().getPlayersSpectators()));
 				} else {
@@ -846,19 +864,21 @@ public class MatchActive {
 						for (Player p : getPlayerHandler().getPlayersGanadores()) {
 							jugadores.add(p.getName());
 						}
-						tournamentObj.nextGame(getCopia(jugadores), getCopiaP(getPlayerHandler().getPlayersGanadores()),
+						advanceTournamentAfterCleanup(getCopia(jugadores),
+								getCopiaP(getPlayerHandler().getPlayersGanadores()),
 								getCopiaP(getPlayerHandler().getPlayersSpectators()));
 					} else {
-						tournamentObj.nextGame(getCopia(getPlayerHandler().getPlayers()),
+						advanceTournamentAfterCleanup(getCopia(getPlayerHandler().getPlayers()),
 								getCopiaP(getPlayerHandler().getPlayersObj()),
 								getCopiaP(getPlayerHandler().getPlayersSpectators()));
 
 					}
-					reiniciaValoresPartida();
 
 				}
+				return;
 			} else if (!getTournament() && getPlayerHandler().getPlayersGanadores().size() >= limitPlayers) {
 				daRecompensas(false);
+				return;
 
 			} else {
 				if (getMatch().getMinigame().equals(MinigameType.ESCAPE_FROM_BEAST)
@@ -868,13 +888,14 @@ public class MatchActive {
 
 				if (playerHandler.getEquipos().keySet().size() == 1) {
 					if (getTournament()) {
-						tournamentObj.nextGame(getCopia(getPlayerHandler().getPlayers()),
+						advanceTournamentAfterCleanup(getCopia(getPlayerHandler().getPlayers()),
 								getCopiaP(getPlayerHandler().getPlayersObj()),
 								getCopiaP(getPlayerHandler().getPlayersSpectators()));
 
 					} else {
 						daRecompensas(false);
 					}
+					return;
 				}
 			}
 
@@ -885,6 +906,22 @@ public class MatchActive {
 			default:
 				break;
 			}
+		}
+	}
+
+	private void advanceTournamentAfterCleanup(List<String> players, List<Player> winners,
+			List<Player> spectators) {
+		if (tournamentObj == null || !Bukkit.isPrimaryThread()
+				|| !plugin.getEventStartService().ownsMatch(this)) {
+			return;
+		}
+		List<String> playersCopy = new ArrayList<String>(players);
+		List<Player> winnersCopy = new ArrayList<Player>(winners);
+		List<Player> spectatorsCopy = new ArrayList<Player>(spectators);
+		TournamentActive parent = tournamentObj;
+		reiniciaValoresPartida(false);
+		if (plugin.getEventStartService().ownsTournament(parent)) {
+			parent.nextGame(playersCopy, winnersCopy, spectatorsCopy);
 		}
 	}
 
@@ -934,18 +971,26 @@ public class MatchActive {
 	}
 
 	private void empiezaTemporizadorGemas(Integer timerPass) {
-		if (getPlaying() && getPlayerHandler().getPlayerContador() != null && getTimerPassword() != null
+		if (plugin.getEventStartService().ownsMatch(this) && getPlaying()
+				&& getPlayerHandler().getPlayerContador() != null && getTimerPassword() != null
 				&& getTimerPassword().equals(timerPass)) {
 			if (numeroSegRestantes == 0) {
-				if (getTournament()) {
-					getPlayerHandler().getPlayersGanadores().add(getPlayerHandler().getPlayerContador());
-					tournamentObj.nextGame(getCopia(getPlayerHandler().getPlayers()),
-							getCopiaP(getPlayerHandler().getPlayersGanadores()),
-							getCopiaP(getPlayerHandler().getPlayersSpectators()));
-
-				} else {
-					daRecompensas(false);
-				}
+				Bukkit.getScheduler().runTask(plugin, new Runnable() {
+					@Override
+					public void run() {
+						if (!plugin.getEventStartService().ownsMatch(MatchActive.this)) {
+							return;
+						}
+						if (getTournament()) {
+							getPlayerHandler().getPlayersGanadores().add(getPlayerHandler().getPlayerContador());
+							advanceTournamentAfterCleanup(getCopia(getPlayerHandler().getPlayers()),
+									getCopiaP(getPlayerHandler().getPlayersGanadores()),
+									getCopiaP(getPlayerHandler().getPlayersSpectators()));
+						} else {
+							daRecompensas(false);
+						}
+					}
+				});
 			} else {
 				Bukkit.getServer().getScheduler().runTaskLaterAsynchronously((Plugin) getPlugin(), new Runnable() {
 					public void run() {
@@ -967,6 +1012,9 @@ public class MatchActive {
 	}
 
 	public void dejarPartida(Player player, Boolean muerto) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)) {
+			return;
+		}
 		if (!getPlaying()) {
 			if (!getPlayerHandler().getPlayersObj().remove(player)) {
 				getPlayerHandler().setPlayersObj(
@@ -993,6 +1041,9 @@ public class MatchActive {
 	}
 
 	public void daRecompensas(Boolean tiempo) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)) {
+			return;
+		}
 		setPlaying(Boolean.FALSE);
 		UtilsRandomEvents.playSound(plugin, getPlayerHandler().getPlayersSpectators(),
 				XSound.ENTITY_ENDER_DRAGON_DEATH);
@@ -1216,6 +1267,9 @@ public class MatchActive {
 	}
 
 	public void finalizaPartida(List<Player> ganadores, Boolean abrupto, Boolean cancelled) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)) {
+			return;
+		}
 		setPlaying(Boolean.FALSE);
 		setCanBreak(Boolean.FALSE);
 		if (tournamentObj == null) {
@@ -1319,6 +1373,9 @@ public class MatchActive {
 	}
 
 	public void reiniciaValoresPartida(Boolean reinicia) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)) {
+			return;
+		}
 		try {
 			if (task != null) {
 
@@ -1440,11 +1497,17 @@ public class MatchActive {
 		}
 
 		setPlaying(Boolean.FALSE);
+		if (!plugin.getEventStartService().completeMatch(this)) {
+			return;
+		}
 		if (tournamentObj == null && reinicia)
 			plugin.reiniciaPartida(forzada);
 	}
 
 	public void matchBegin() {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)) {
+			return;
+		}
 
 		// for (Player player : getPlayersVivos()) {
 		// UtilsStats.aumentaStats(player.getName(), getMatch().getName(),
@@ -3419,8 +3482,7 @@ public class MatchActive {
 	}
 
 	public void checkGlassWalk() {
-
-		if (getPlaying()) {
+		if (Bukkit.isPrimaryThread() && plugin.getEventStartService().ownsMatch(this) && getPlaying()) {
 			Date now = new Date();
 			long nowLong = now.getTime();
 			long dif = (endDate - now.getTime()) / 1000;
@@ -3432,7 +3494,8 @@ public class MatchActive {
 					for (Player p : getPlayerHandler().getPlayersGanadores()) {
 						jugadores.add(p.getName());
 					}
-					tournamentObj.nextGame(getCopia(jugadores), getCopiaP(getPlayerHandler().getPlayersGanadores()),
+					advanceTournamentAfterCleanup(getCopia(jugadores),
+							getCopiaP(getPlayerHandler().getPlayersGanadores()),
 							getCopiaP(getPlayerHandler().getPlayersSpectators()));
 				} else {
 					daRecompensas(true);
@@ -3460,7 +3523,7 @@ public class MatchActive {
 	}
 
 	private void checkTimeMatch() {
-		if (getPlaying()) {
+		if (Bukkit.isPrimaryThread() && plugin.getEventStartService().ownsMatch(this) && getPlaying()) {
 			Date now = new Date();
 			long nowLong = now.getTime();
 			long dif = (endDate - now.getTime()) / 1000;
@@ -3494,7 +3557,8 @@ public class MatchActive {
 					for (Player p : getPlayerHandler().getPlayersGanadores()) {
 						jugadores.add(p.getName());
 					}
-					tournamentObj.nextGame(getCopia(jugadores), getCopiaP(getPlayerHandler().getPlayersGanadores()),
+					advanceTournamentAfterCleanup(getCopia(jugadores),
+							getCopiaP(getPlayerHandler().getPlayersGanadores()),
 							getCopiaP(getPlayerHandler().getPlayersSpectators()));
 				} else {
 					if (getPlayerHandler().getPlayerContador() != null) {
@@ -4047,7 +4111,7 @@ public class MatchActive {
 	public void matchWaitingPlayers() {
 		Bukkit.getServer().getScheduler().runTaskLaterAsynchronously((Plugin) getPlugin(), new Runnable() {
 			public void run() {
-				if (!getStarted()) {
+				if (plugin.getEventStartService().ownsMatch(MatchActive.this) && !getStarted()) {
 					if (plugin.getReventConfig().isForcePlayersToEnter()) {
 						for (Player p : Bukkit.getOnlinePlayers()) {
 							if (p.hasPermission(ComandosEnum.CMD_JOIN.getPermission())
@@ -4195,8 +4259,10 @@ public class MatchActive {
 
 								@Override
 								public void run() {
-									Bukkit.getPluginManager()
-											.callEvent(new ReventCountdownEvent(getMatchActive(), getForzada()));
+									if (plugin.getEventStartService().ownsMatch(MatchActive.this)) {
+										Bukkit.getPluginManager()
+											.callEvent(new ReventCountdownEvent(MatchActive.this, getForzada()));
+									}
 								}
 							});
 
@@ -4221,7 +4287,7 @@ public class MatchActive {
 
 		Bukkit.getServer().getScheduler().runTaskLaterAsynchronously((Plugin) getPlugin(), new Runnable() {
 			public void run() {
-				if (plugin.getMatchActive() != null && plugin.getMatchActive().getPassword().equals(getPassword())) {
+				if (plugin.getEventStartService().ownsMatch(MatchActive.this)) {
 					if (!getStarted()) {
 						if (plugin.getReventConfig().isForcePlayersToEnter()) {
 							for (Player p : Bukkit.getOnlinePlayers()) {

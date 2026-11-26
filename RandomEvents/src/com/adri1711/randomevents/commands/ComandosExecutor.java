@@ -13,7 +13,6 @@ import org.bukkit.potion.PotionEffectType;
 
 import com.adri1711.randomevents.compat.BukkitCompat;
 import com.adri1711.randomevents.RandomEvents;
-import com.adri1711.randomevents.api.events.ReventSpawnEvent;
 import com.adri1711.randomevents.match.Kit;
 import com.adri1711.randomevents.match.Match;
 import com.adri1711.randomevents.match.MatchActive;
@@ -370,7 +369,12 @@ public class ComandosExecutor {
 	}
 
 	public void showRandomEvents(RandomEvents plugin, Player player) {
-		player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatches());
+		String header = plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatches();
+		if (player != null) {
+			player.sendMessage(header);
+		} else {
+			plugin.getLoggerP().info(header);
+		}
 		for (Match m : plugin.getMatches()) {
 			if (player != null) {
 
@@ -473,112 +477,63 @@ public class ComandosExecutor {
 	}
 
 	public void forceRandomEvent(RandomEvents plugin, Player player) {
-		if (plugin.getMatchActive() == null) {
-			plugin.setForzado(Boolean.TRUE);
-			plugin.setMatchActive(
-					UtilsRandomEvents.escogeMatchActiveAleatoria(plugin, plugin.getMatchesAvailable(), true));
-			try {
-				Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(), true));
-			} catch (Exception e) {
-				plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-			}
-			if (player != null)
-				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatchBeginSoon());
-		} else {
-			if (player != null)
-				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatchBegun());
-		}
-
+		MatchActive started = UtilsRandomEvents.escogeMatchActiveAleatoria(plugin, plugin.getMatchesAvailable(), true);
+		sendStartFeedback(plugin, player, started != null);
 	}
 
 	public void forceTournamentRandomEvent(RandomEvents plugin, Player player) {
-		if (plugin.getTournamentActive() == null) {
-			plugin.setForzado(Boolean.TRUE);
-			plugin.setTournamentActive(new TournamentActive(plugin.getTournament(), plugin, true));
-			if (player != null)
-				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatchBeginSoon());
-		} else {
-			if (player != null)
-				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatchBegun());
-		}
-
+		boolean accepted = plugin.getEventStartService().tryStartTournament(plugin.getTournament(), true).isAccepted();
+		sendStartFeedback(plugin, player, accepted);
 	}
 
 	public void forceRandomEvent(RandomEvents plugin, Player player, String number) {
-		if (plugin.getMatchActive() == null) {
-			try {
-
-				Match m = plugin.getMatches().get(Integer.valueOf(number));
-				if (m.getEnabled() == null || m.getEnabled()) {
-					if (!plugin.getReventConfig().getNeedSpecificPermissionStartRevent()
-							|| player.hasPermission("randomevent.start." + UtilsRandomEvents.getMatchNameByMatch(m))) {
-						plugin.setForzado(Boolean.TRUE);
-						plugin.setMatchActive(new MatchActive(m, plugin, true));
-						try {
-							Bukkit.getPluginManager().callEvent(new ReventSpawnEvent(plugin.getMatchActive(), true));
-						} catch (Exception e) {
-							plugin.getLoggerP().info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-						}
-						if (player != null)
-							player.sendMessage(
-									plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatchBeginSoon());
-					} else {
-						if (player != null)
-							player.sendMessage(
-									plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getNoPermission());
-					}
-				} else {
-					if (player != null)
-						player.sendMessage(
-								plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getEventIsDisabled());
-				}
-
-			} catch (Exception e) {
-				try {
-					Match m = UtilsRandomEvents.buscaPartidaPorFichero(plugin, number);
-					if (m != null) {
-						if (m.getEnabled() == null || m.getEnabled()) {
-							if (!plugin.getReventConfig().getNeedSpecificPermissionStartRevent() || player
-									.hasPermission("randomevent.start." + UtilsRandomEvents.getMatchNameByMatch(m))) {
-								plugin.setForzado(Boolean.TRUE);
-								plugin.setMatchActive(new MatchActive(m, plugin, true));
-								try {
-									Bukkit.getPluginManager()
-											.callEvent(new ReventSpawnEvent(plugin.getMatchActive(), true));
-								} catch (Exception e3) {
-									plugin.getLoggerP()
-											.info("[RandomEvents] WARN :: Couldnt fire the ReventSpawnEvent.");
-								}
-								if (player != null)
-									player.sendMessage(plugin.getLanguage().getTagPlugin()
-											+ plugin.getLanguage().getMatchBeginSoon());
-							} else {
-								if (player != null)
-									player.sendMessage(plugin.getLanguage().getTagPlugin()
-											+ plugin.getLanguage().getNoPermission());
-							}
-						} else {
-							if (player != null)
-								player.sendMessage(plugin.getLanguage().getTagPlugin()
-										+ plugin.getLanguage().getEventIsDisabled());
-						}
-					} else {
-						if (player != null)
-							player.sendMessage(
-									plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getInvalidInput());
-
-					}
-				} catch (Exception e2) {
-					if (player != null)
-						player.sendMessage(
-								plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getInvalidInput());
-				}
-			}
-		} else {
-			if (player != null)
-				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatchBegun());
+		if (plugin.getEventStartService().isBusy()) {
+			sendStartFeedback(plugin, player, false);
+			return;
 		}
+		Match match = null;
+		try {
+			match = plugin.getMatches().get(Integer.valueOf(number));
+		} catch (Exception invalidIndex) {
+		}
+		if (match == null) {
+			try {
+				match = UtilsRandomEvents.buscaPartidaPorFichero(plugin, number);
+			} catch (Exception ignored) {
+				match = null;
+			}
+		}
+		if (match == null) {
+			if (player != null) {
+				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getInvalidInput());
+			}
+			return;
+		}
+		if (match.getEnabled() != null && !match.getEnabled()) {
+			if (player != null) {
+				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getEventIsDisabled());
+			}
+			return;
+		}
+		boolean needsSpecificPermission = plugin.getReventConfig().getNeedSpecificPermissionStartRevent();
+		if (needsSpecificPermission && (player == null || !player.hasPermission(
+				"randomevent.start." + UtilsRandomEvents.getMatchNameByMatch(match)))) {
+			if (player != null) {
+				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getNoPermission());
+			}
+			return;
+		}
+		boolean accepted = plugin.getEventStartService().tryStartMatch(match, true).isAccepted();
+		sendStartFeedback(plugin, player, accepted);
+	}
 
+	private void sendStartFeedback(RandomEvents plugin, Player player, boolean accepted) {
+		if (player != null) {
+			String message = accepted ? plugin.getLanguage().getMatchBeginSoon() : plugin.getLanguage().getMatchBegun();
+			player.sendMessage(plugin.getLanguage().getTagPlugin() + message);
+		} else if (!accepted) {
+			plugin.getLoggerP().info("[RandomEvents] A start request was rejected because an event is already active.");
+		}
 	}
 
 	public void cancelCreationRandomEvent(RandomEvents plugin, Player player) {
@@ -645,7 +600,16 @@ public class ComandosExecutor {
 	}
 
 	public void reloadPlugin(RandomEvents plugin, Player player) {
-		plugin.doingReload();
+		try {
+			plugin.doingReload();
+		} catch (IllegalStateException activeEvent) {
+			if (player != null) {
+				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getMatchBegun());
+			} else {
+				plugin.getLoggerP().info("[RandomEvents] Reload rejected while an event is active.");
+			}
+			return;
+		}
 		if (player != null)
 			player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getPluginReload());
 	}

@@ -4,6 +4,7 @@ import java.util.Date;
 import java.util.Map;
 import java.util.Map.Entry;
 
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
 import com.adri1711.randomevents.RandomEvents;
@@ -44,11 +45,31 @@ public class ReventPlaceholder extends PlaceholderExpansion {
 		return "1.6.7";
 	}
 
+	@Override
+	public boolean persist() {
+		return true;
+	}
+
 	public ReventPlaceholder(RandomEvents plugin) {
 		this.plugin = plugin;
 	}
 
+	@Override
+	public String onRequest(OfflinePlayer player, String identifier) {
+		if (identifier == null) return null;
+		if (!plugin.getReventConfig().isMysqlEnabled() && isStatsIdentifier(identifier)) {
+			return localStat(player, identifier);
+		}
+		Player online = player == null ? null : player.getPlayer();
+		if (isStatsIdentifier(identifier) && online == null) return "";
+		return onPlaceholderRequest(online, identifier);
+	}
+
 	public String onPlaceholderRequest(Player p, String identifier) {
+		if (identifier == null) return null;
+		if (!plugin.getReventConfig().isMysqlEnabled() && isStatsIdentifier(identifier)) {
+			return localStat(p, identifier);
+		}
 		String res = null;
 		if (plugin.getReventConfig().isMysqlEnabled()) {
 
@@ -163,6 +184,34 @@ public class ReventPlaceholder extends PlaceholderExpansion {
 		}
 
 		return res;
+	}
+
+	private String localStat(OfflinePlayer player, String identifier) {
+		com.adri1711.randomevents.stats.RoyalLocalStats local = plugin.getRoyalLocalStats();
+		if (player == null || local == null) return "";
+		boolean wins;
+		String code = null;
+		if (identifier.equalsIgnoreCase("total_wins")) {
+			wins = true;
+		} else if (identifier.equalsIgnoreCase("total_tries")) {
+			wins = false;
+		} else if (identifier.regionMatches(true, 0, "wins_game_", 0, 10)) {
+			wins = true;
+			code = identifier.substring(10);
+		} else if (identifier.regionMatches(true, 0, "tries_game_", 0, 11)) {
+			wins = false;
+			code = identifier.substring(11);
+		} else {
+			return "";
+		}
+		if (code != null && (code.isEmpty() || MinigameType.getByCodigo(code) == null)) return "";
+		return Long.toString(local.stat(player.getUniqueId(), code, wins));
+	}
+
+	private static boolean isStatsIdentifier(String identifier) {
+		return identifier.equalsIgnoreCase("total_wins") || identifier.equalsIgnoreCase("total_tries")
+				|| identifier.regionMatches(true, 0, "wins_game_", 0, 10)
+				|| identifier.regionMatches(true, 0, "tries_game_", 0, 11);
 	}
 
 }

@@ -1292,6 +1292,9 @@ public class UtilsRandomEvents {
 	}
 
 	public static MatchActive escogeMatchActiveAleatoria(RandomEvents plugin, List<Match> matches, Boolean forzada) {
+		if (plugin == null || matches == null || matches.isEmpty()) {
+			return null;
+		}
 		Match m = null;
 		List<Match> matchAvailables = new ArrayList<Match>();
 
@@ -1300,11 +1303,11 @@ public class UtilsRandomEvents {
 				matchAvailables.add(match);
 			}
 		}
+		if (matchAvailables.isEmpty()) {
+			return null;
+		}
 		m = matches.get(plugin.getRandom().nextInt(matchAvailables.size()));
-
-		MatchActive matchActive = new MatchActive(m, plugin, forzada);
-
-		return matchActive;
+		return plugin.getEventStartService().tryStartMatch(m, Boolean.TRUE.equals(forzada)).getValue();
 	}
 
 	public static void borraInventario(Player player, RandomEvents plugin) {
