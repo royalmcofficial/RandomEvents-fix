@@ -136,6 +136,7 @@ public class RandomEvents extends JavaPlugin {
 	private Logger logger;
 
 	public void onEnable() {
+		shuttingDown = false;
 		eventStartService = new EventStartService(this);
 		this.api = new PlatformApi();
 		this.lastCheck=new Date();
