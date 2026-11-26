@@ -24,6 +24,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.SimplePluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.ScoreboardManager;
 
@@ -54,6 +55,7 @@ import com.adri1711.randomevents.match.TournamentActive;
 import com.adri1711.randomevents.match.WaterDropStep;
 import com.adri1711.randomevents.match.schedule.Schedule;
 import com.adri1711.randomevents.guard.EventStartService;
+import com.adri1711.randomevents.calendar.CalendarScheduler;
 import com.adri1711.randomevents.stats.RoyalLocalStats;
 import com.adri1711.randomevents.util.NameTagHook;
 import com.adri1711.randomevents.util.UtilsRandomEvents;
@@ -75,6 +77,11 @@ public class RandomEvents extends JavaPlugin {
 	private TournamentActive tournamentActive;
 
 	private EventStartService eventStartService;
+
+	private CalendarScheduler calendarScheduler;
+	private BukkitTask legacyAutomaticTask;
+	private long legacyAutomaticGeneration;
+	private boolean shuttingDown;
 
 	private List<Match> matches;
 	private List<WaterDropStep> waterDrops;
@@ -252,6 +259,8 @@ public class RandomEvents extends JavaPlugin {
 		}
 		
 		logger.info("Timer began...");
+		calendarScheduler = new CalendarScheduler(this);
+		calendarScheduler.reload();
 
 		comienzaTemporizador();
 		// cmd3.setExecutor(cmdExecutor);
@@ -288,6 +297,11 @@ public class RandomEvents extends JavaPlugin {
 	}
 
 	public void onDisable() {
+		shuttingDown = true;
+		if (calendarScheduler != null) {
+			calendarScheduler.close();
+		}
+		cancelAutomaticTimer();
 		if (eventStartService != null) {
 			eventStartService.stopAccepting();
 		}
@@ -358,14 +372,30 @@ public class RandomEvents extends JavaPlugin {
 	}
 
 	public void comienzaTemporizador() {
+		if (calendarScheduler != null && calendarScheduler.managesAutomaticStarts()) {
+			cancelAutomaticTimer();
+			return;
+		}
+		cancelAutomaticTimer();
+		if (shuttingDown) {
+			return;
+		}
 		if (eventStartService == null || !eventStartService.isAccepting() || eventStartService.isBusy()) {
 			return;
 		}
 		lastCheck=new Date();
 
 		if (!forzado) {
-			Bukkit.getServer().getScheduler().runTaskLater((Plugin) this, new Runnable() {
+			final long scheduledGeneration = legacyAutomaticGeneration;
+			legacyAutomaticTask = Bukkit.getServer().getScheduler().runTaskLater((Plugin) this, new Runnable() {
 				public void run() {
+					if (scheduledGeneration != legacyAutomaticGeneration) {
+						return;
+					}
+					legacyAutomaticTask = null;
+					if (shuttingDown || (calendarScheduler != null && calendarScheduler.managesAutomaticStarts())) {
+						return;
+					}
 					if (!eventStartService.isAccepting() || eventStartService.isBusy()) {
 						return;
 					}
@@ -444,6 +474,14 @@ public class RandomEvents extends JavaPlugin {
 		}
 	}
 
+	private void cancelAutomaticTimer() {
+		legacyAutomaticGeneration++;
+		if (legacyAutomaticTask != null) {
+			legacyAutomaticTask.cancel();
+			legacyAutomaticTask = null;
+		}
+	}
+
 	protected RandomEvents getPlugin() {
 
 		return this;
@@ -451,9 +489,17 @@ public class RandomEvents extends JavaPlugin {
 
 	public void doingReload() {
 		eventStartService.assertIdleForReload();
+		if (calendarScheduler != null) {
+			calendarScheduler.assertReloadable();
+		}
+		cancelAutomaticTimer();
 		loadConfig();
 
 		inicializaVariables();
+		if (calendarScheduler != null) {
+			calendarScheduler.reload();
+		}
+		comienzaTemporizador();
 	}
 
 	public void loadConfiguration() {

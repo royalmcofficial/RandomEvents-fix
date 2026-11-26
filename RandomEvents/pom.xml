@@ -83,6 +83,7 @@
                 <filtering>false</filtering>
                 <includes>
                     <include>config.yml</include>
+                    <include>calendar.yml</include>
                     <include>defaultConfig.yml</include>
                     <include>*.nbs</include>
                 </includes>

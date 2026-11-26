@@ -1,0 +1,37 @@
+# Editable local event calendar. Disabled by default; set enabled: true only after staging review.
+schema-version: 1
+enabled: false
+timezone: Europe/Ljubljana
+
+# -1 follows RandomEvents' configured minimum player count.
+minimum-players: -1
+
+# Keys are private calendar labels. Names must exactly match a loaded RandomEvents match name;
+# they are intentionally blank and disabled until configured from this server's match files.
+games:
+  boat-race:
+    enabled: false
+    match-name: ""
+  deathmatch:
+    enabled: false
+    match-name: ""
+  spleef:
+    enabled: false
+    match-name: ""
+
+# Rotation order is deterministic. Unknown/disabled entries consume their slot and are skipped.
+rotation:
+  - boat-race
+  - deathmatch
+  - spleef
+
+# The Saturday/Sunday next-day 00:00 windows intentionally include Sunday 00:00 and Monday 00:00.
+windows:
+  weekdays:
+    days: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY]
+    times: ["14:00", "16:00", "18:00", "20:00", "22:00"]
+    next-day-times: []
+  weekend:
+    days: [SATURDAY, SUNDAY]
+    times: ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00"]
+    next-day-times: ["00:00"]
