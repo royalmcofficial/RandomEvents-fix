@@ -397,8 +397,6 @@ public class TournamentActive {
 			return;
 		}
 		LinkedHashSet<Player> participants = new LinkedHashSet<Player>();
-		participants.addAll(getPlayersSpectators());
-		participants.addAll(getPlayersObj());
 		if (winners != null) {
 			participants.addAll(winners);
 		}

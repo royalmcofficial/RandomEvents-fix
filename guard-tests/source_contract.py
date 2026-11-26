@@ -109,9 +109,12 @@ next_body = java_method_body(tournament, "nextGame")
 cancel_body = java_method_body(tournament, "cancelAfterRoundFailure")
 require(next_body is not None and next_body.count("cancelAfterRoundFailure(") == 2,
         "both next-round failure branches must cancel the exact parent")
-require(cancel_body is not None and "participants.addAll(getPlayersSpectators())" in cancel_body
-        and "participants.addAll(getPlayersObj())" in cancel_body and "participants.remove(null)" in cancel_body,
-        "cancellation must preserve and copy the registered participant context")
+require(cancel_body is not None and "participants.addAll(winners)" in cancel_body
+        and "participants.addAll(spectators)" in cancel_body and "participants.remove(null)" in cancel_body,
+        "post-child cancellation must copy and deduplicate remaining child outcome participants")
+require("participants.addAll(getPlayersSpectators())" not in cancel_body
+        and "participants.addAll(getPlayersObj())" not in cancel_body,
+        "post-child cancellation must never resurrect departed parent-only registrations")
 require("finalizaPartida(new ArrayList<Player>(), participantsCopy, Boolean.FALSE, Boolean.TRUE)" in cancel_body
         and "completeTournament" not in cancel_body and "guard.release" not in cancel_body,
         "failed next round must use orderly cancellation without rewards/direct token release")
