@@ -78,7 +78,7 @@ public class Comandos {
 			}
 
 		} catch (Throwable e) {
-			plugin.getLoggerP().info(e.toString());
+			plugin.getLoggerP().log(java.util.logging.Level.SEVERE, "RandomEvents command execution failed", e);
 			if (player != null)
 				player.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getError());
 		}
