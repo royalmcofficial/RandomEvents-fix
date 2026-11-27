@@ -46,6 +46,7 @@ import org.bukkit.scoreboard.Team;
 import org.bukkit.util.Vector;
 
 import com.adri1711.randomevents.compat.BukkitCompat;
+import com.adri1711.randomevents.compat.TrustedEventTeleports;
 import com.adri1711.randomevents.RandomEvents;
 import com.adri1711.randomevents.api.events.ReventBeginEvent;
 import com.adri1711.randomevents.api.events.ReventCountdownEvent;
@@ -502,6 +503,11 @@ public class MatchActive {
 
 	public void echaDePartida(Player player, Boolean comprueba, Boolean sacaInv, Boolean sacaSpectator,
 			Boolean compruebaSpectator, Boolean forzado, Boolean disconnect) {
+		echaDePartida(player, comprueba, sacaInv, sacaSpectator, compruebaSpectator, forzado, disconnect, false);
+	}
+
+	private void echaDePartida(Player player, Boolean comprueba, Boolean sacaInv, Boolean sacaSpectator,
+			Boolean compruebaSpectator, Boolean forzado, Boolean disconnect, boolean endOfEventReturn) {
 		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)) {
 			return;
 		}
@@ -586,7 +592,11 @@ public class MatchActive {
 
 				if (sacaSpectator || match.getSpectatorSpawns() == null || match.getSpectatorSpawns().isEmpty()) {
 					UtilsRandomEvents.invinciblePlayer(player, plugin);
-					res = UtilsRandomEvents.teleportaPlayer(player, plugin.getSpawn(), plugin, true);
+					if (endOfEventReturn && !plugin.getReventConfig().getUseLastLocation()) {
+						res = TrustedEventTeleports.teleport(plugin, player, plugin.getSpawn());
+					} else {
+						res = UtilsRandomEvents.teleportaPlayer(player, plugin.getSpawn(), plugin, true);
+					}
 				} else {
 					Location l = null;
 					Integer i = 0;
@@ -620,8 +630,13 @@ public class MatchActive {
 				hazComandosDeSalir(player);
 				borraScoreboard(player);
 				if (plugin.getReventConfig().isInventoryManagement() && !getMatch().getUseOwnInventory() && res
-						&& !disconnect)
-					UtilsRandomEvents.sacaInventario(plugin, player);
+						&& !disconnect) {
+					if (endOfEventReturn) {
+						UtilsRandomEvents.sacaInventarioAfterEvent(plugin, player);
+					} else {
+						UtilsRandomEvents.sacaInventario(plugin, player);
+					}
+				}
 			}
 		}
 		if (plugin.getReventConfig().isShowBorders() && (getMatch().getMinigame().equals(MinigameType.SG)
@@ -1295,7 +1310,7 @@ public class MatchActive {
 				} catch (Exception e) {
 
 				}
-				echaDePartida(p, false, true, true, false, false, false);
+				echaDePartida(p, false, true, true, false, false, false, true);
 			}
 			for (Player player : ganadores) {
 				// UtilsStats.aumentaStats(player.getName(),
@@ -3882,6 +3897,10 @@ public class MatchActive {
 	}
 
 	private void reiniciaDefault(Player p) {
+		if (getMatch().getMinigame() == MinigameType.KOTH
+				&& (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this))) {
+			return;
+		}
 		p.setGameMode(GameMode.SURVIVAL);
 		if (getMatch().getGamemode() != null) {
 			p.setGameMode(getMatch().getGamemode());
@@ -3897,7 +3916,15 @@ public class MatchActive {
 		} else {
 			loc2 = match.getSpawns().get(getRandom().nextInt(match.getSpawns().size()));
 		}
-		UtilsRandomEvents.teleportaPlayer(p, loc2, plugin);
+		if (getMatch().getMinigame() == MinigameType.KOTH) {
+			if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)
+					|| !TrustedEventTeleports.teleport(plugin, p, loc2)) {
+				plugin.getLogger().warning("Could not complete trusted KOTH respawn teleport for " + p.getName());
+				return;
+			}
+		} else {
+			UtilsRandomEvents.teleportaPlayer(p, loc2, plugin);
+		}
 
 		ponInventarioMatch(p);
 

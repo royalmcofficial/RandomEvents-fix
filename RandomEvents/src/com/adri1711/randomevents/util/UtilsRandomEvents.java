@@ -59,6 +59,7 @@ import org.bukkit.util.Vector;
 
 import com.adri1711.randomevents.compat.BukkitCompat;
 import com.adri1711.randomevents.RandomEvents;
+import com.adri1711.randomevents.compat.TrustedEventTeleports;
 import com.adri1711.randomevents.match.Kit;
 import com.adri1711.randomevents.match.Match;
 import com.adri1711.randomevents.match.MatchActive;
@@ -712,6 +713,14 @@ public class UtilsRandomEvents {
 	}
 
 	public static void sacaInventario(RandomEvents plugin, Player player, Boolean join) {
+		sacaInventario(plugin, player, join, false);
+	}
+
+	public static void sacaInventarioAfterEvent(RandomEvents plugin, Player player) {
+		sacaInventario(plugin, player, false, true);
+	}
+
+	private static void sacaInventario(RandomEvents plugin, Player player, Boolean join, boolean endOfEventReturn) {
 		if (plugin.getReventConfig().isInventoryManagement()
 				&& (plugin.getMatchActive() == null || !plugin.getMatchActive().getMatch().getUseOwnInventory())) {
 
@@ -770,10 +779,18 @@ public class UtilsRandomEvents {
 
 				try {
 					if (inventario != null) {
+						if (endOfEventReturn && plugin.getReventConfig().getUseLastLocation()) {
+							Location lastLocation = inventario.getLastLocation();
+							if (lastLocation == null || !TrustedEventTeleports.teleport(plugin, player, lastLocation)) {
+								plugin.getLogger().warning("Could not return " + player.getName()
+										+ " to the saved location; keeping the inventory snapshot for recovery");
+								return;
+							}
+						}
 						UtilsRandomEvents.borraInventario(player, plugin);
 
 						if (plugin.getReventConfig().getUseLastLocation()) {
-							if (inventario.getLastLocation() != null) {
+							if (!endOfEventReturn && inventario.getLastLocation() != null) {
 								teleportaPlayer(player, inventario.getLastLocation(), plugin);
 							}
 						} else if (join) {
