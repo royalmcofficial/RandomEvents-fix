@@ -3644,7 +3644,7 @@ public class MatchActive {
 	}
 
 	public void iniciaPlayerBeast(Player p) {
-		UtilsRandomEvents.teleportaPlayer(p, getMatch().getBeastSpawn(), plugin);
+		teleportaPlayerInicio(p, getMatch().getBeastSpawn());
 		p.sendMessage(plugin.getLanguage().getTagPlugin() + plugin.getLanguage().getYouBeast());
 		UtilsSQL.updateTries(p, match.getMinigame(), plugin);
 		ponInventarioBeast(p);
@@ -3665,13 +3665,24 @@ public class MatchActive {
 
 	}
 
+	private void teleportaPlayerInicio(Player p, Location destination) {
+		if (!Bukkit.isPrimaryThread() || !plugin.getEventStartService().ownsMatch(this)
+				|| !Boolean.TRUE.equals(getPlaying()) || p == null || !p.isOnline()
+				|| !getPlayerHandler().getPlayersObj().contains(p)) {
+			return;
+		}
+		if (!TrustedEventTeleports.teleport(plugin, p, destination)) {
+			plugin.getLogger().warning("Could not complete trusted start teleport for " + p.getName());
+		}
+	}
+
 	private void teleportaPlayer(Player p) {
 		Location loc = null;
 		switch (match.getMinigame()) {
 		case WDROP:
 			loc = getWaterDrops().get(getStep().get(p)).getSpawn();
 			getMapHandler().getCheckpoints().put(p.getName(), loc);
-			UtilsRandomEvents.teleportaPlayer(p, loc, plugin);
+			teleportaPlayerInicio(p, loc);
 			break;
 		case PAINTBALL:
 		case HOEHOEHOE:
@@ -3683,14 +3694,14 @@ public class MatchActive {
 		case BATTLE_ROYALE_TEAMS:
 			loc = match.getSpawns().get(getEquipo(p));
 			getMapHandler().getCheckpoints().put(p.getName(), loc);
-			UtilsRandomEvents.teleportaPlayer(p, loc, plugin);
+			teleportaPlayerInicio(p, loc);
 			break;
 		default:
 			loc = getSpawnPoint(getPlayerHandler().getPlayersObj().indexOf(p));
 			// loc =
 			// match.getSpawns().get(getPlayerHandler().getPlayersObj().indexOf(p));
 			getMapHandler().getCheckpoints().put(p.getName(), loc);
-			UtilsRandomEvents.teleportaPlayer(p, loc, plugin);
+			teleportaPlayerInicio(p, loc);
 			break;
 		}
 
